@@ -1,11 +1,95 @@
-import { mkdir, readdir, readFile, rm, stat } from "fs/promises";
-import { join, relative } from "path";
+import { applyAttrs, attrsSupported } from "./attrs.js";
+import { randomBytes } from "crypto";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "fs/promises";
+import { basename, dirname, join, relative } from "path";
 
 export async function statIfExists(path: string) {
   try {
     return await stat(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+}
+
+export async function realpathIfExists(path: string) {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+}
+
+export type WriteFileAtomicOptions = {
+  mode?: number;
+  uid?: number;
+  gid?: number;
+};
+
+/**
+ * Writes the file to a temporary sibling and renames it over the target, so
+ * readers only ever see the old or the new contents.
+ *
+ * Symlinks are followed and, unless given, the mode and owner of the existing
+ * file are kept (the owner on a best-effort basis).
+ */
+export async function writeFileAtomic(
+  path: string,
+  data: string | Uint8Array,
+  options: WriteFileAtomicOptions = {},
+) {
+  const target = (await realpathIfExists(path)) ?? path;
+  const stats = await statIfExists(target);
+  const current = stats?.isFile() ? stats : undefined;
+  const mode = options.mode ?? (current ? current.mode & 0o7777 : undefined);
+  const tmp = join(
+    dirname(target),
+    `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`,
+  );
+  try {
+    // `wx` never reuses an existing file and `flush` syncs the contents to
+    // disk before the rename. Never expose the contents with wider permissions
+    // than the final ones (the umask may still narrow them).
+    await writeFile(tmp, data, {
+      flag: "wx",
+      mode: mode === undefined ? 0o666 : 0o600,
+      flush: true,
+    });
+  } catch (error) {
+    // The file belongs to someone else.
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+    await rm(tmp, { force: true });
+    throw error;
+  }
+  // From here on the temporary file is ours, so it is safe to remove it.
+  try {
+    if (attrsSupported()) {
+      const owned = options.uid !== undefined || options.gid !== undefined;
+      try {
+        await applyAttrs(tmp, {
+          uid: options.uid ?? current?.uid,
+          gid: options.gid ?? current?.gid,
+        });
+      } catch (error) {
+        if (owned || (error as NodeJS.ErrnoException).code !== "EPERM")
+          throw error;
+      }
+      // After `chown` since it can clear the setuid/setgid bits.
+      await applyAttrs(tmp, { mode });
+    }
+    await rename(tmp, target);
+  } catch (error) {
+    await rm(tmp, { force: true });
     throw error;
   }
 }

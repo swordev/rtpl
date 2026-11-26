@@ -4,7 +4,8 @@ import { findBackupPath, readBackupFile } from "../utils/self/backup.js";
 import { parseTplConfigFile } from "../utils/self/config.js";
 
 import { existsSync } from "fs";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir } from "fs/promises";
+import { writeFileAtomic } from "../utils/fs.js";
 import { applyAttrs, attrsSupported } from "../utils/attrs.js";
 import { join, relative } from "path";
 import { TplSecrets } from "../utils/self/secrets.js";
@@ -67,7 +68,7 @@ export default async function restore(options: RestoreOptions) {
     const { contents, mode, uid, gid } = backupData.lock.files[path];
     const outPath = resolveResOutPath(path);
     if (typeof contents === "string") {
-      await writeFile(outPath, contents);
+      await writeFileAtomic(outPath, contents);
       if (attrsSupported()) {
         // Owner first since `chown` can clear the setuid/setgid bits.
         try {

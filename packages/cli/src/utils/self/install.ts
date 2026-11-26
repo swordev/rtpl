@@ -1,5 +1,5 @@
 import { AbstractRes } from "../../resources/AbstractRes.js";
-import { mkrdir, statIfExists } from "../fs.js";
+import { mkrdir, statIfExists, writeFileAtomic } from "../fs.js";
 import {
   applyAttrs,
   AttrChanges,
@@ -11,7 +11,7 @@ import {
 import { styleText } from "util";
 import { sort } from "../object.js";
 import { LockData, LockDataFile } from "./lock.js";
-import { readFile, rm, rmdir, writeFile } from "fs/promises";
+import { readFile, rm, rmdir } from "fs/promises";
 import { dirname, join, relative } from "path";
 import { ResolvedTplConfig } from "./config.js";
 
@@ -205,31 +205,19 @@ export async function execFileAction(
   } else if (!dryRun) {
     if (action.type === ActionEnum.ADD) {
       const dirs = await mkrdir(dirname(absPath), baseDir);
-      // Create the file with the final mode so its contents are never
-      // exposed with wider permissions (the umask may still narrow it).
-      await writeFile(
-        absPath,
-        action.data,
-        action.attrs.mode === undefined ? {} : { mode: action.attrs.mode },
-      );
-      await applyAttrs(absPath, action.attrs);
+      await writeFileAtomic(absPath, action.data, action.attrs);
       return dirs.map((v) => relative(baseDir, v).replace(/\\/g, "/"));
     } else if (action.type === ActionEnum.UPDATE) {
-      const exec = async () => await writeFile(absPath, action.data);
-      // Restrict the existing file before writing the new contents.
-      await applyAttrs(absPath, action.attrs);
-      try {
-        await exec();
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EISDIR") throw error;
+      if ((await statIfExists(absPath))?.isDirectory()) {
         try {
           await rmdir(absPath);
-        } catch (_error) {
-          throw error;
+        } catch (error) {
+          throw new Error(`Unable to replace the directory: ${absPath}`, {
+            cause: error,
+          });
         }
-        await exec();
       }
-      await applyAttrs(absPath, action.attrs);
+      await writeFileAtomic(absPath, action.data, action.attrs);
     } else if (action.type === ActionEnum.ATTRS) {
       await applyAttrs(absPath, action.attrs);
     } else if (action.type === ActionEnum.DELETE) {

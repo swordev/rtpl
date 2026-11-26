@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readFile } from "fs/promises";
+import { writeFileAtomic } from "../fs.js";
 import { dirname } from "path";
 
 export type LockDataFile<TFile = undefined> = {
@@ -28,6 +29,6 @@ export class TplLock {
   }
   async write(data: LockData<any>) {
     await mkdir(dirname(this.path), { recursive: true });
-    await writeFile(this.path, JSON.stringify(data, null, 2));
+    await writeFileAtomic(this.path, JSON.stringify(data, null, 2));
   }
 }

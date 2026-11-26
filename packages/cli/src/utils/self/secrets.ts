@@ -1,6 +1,6 @@
 import { dirname } from "path";
-import { readIfExists } from "../fs.js";
-import { mkdir, writeFile } from "fs/promises";
+import { readIfExists, writeFileAtomic } from "../fs.js";
+import { mkdir } from "fs/promises";
 
 export type Secrets = Record<string /* path */, string>;
 
@@ -27,6 +27,6 @@ export class TplSecrets {
     const sorted: Secrets = {};
     for (const key of Object.keys(data).sort()) sorted[key] = data[key];
     await mkdir(dirname(this.path), { recursive: true });
-    await writeFile(this.path, JSON.stringify(sorted, null, 2));
+    await writeFileAtomic(this.path, JSON.stringify(sorted, null, 2));
   }
 }

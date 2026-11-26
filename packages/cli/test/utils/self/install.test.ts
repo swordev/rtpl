@@ -4,7 +4,17 @@ import {
   execFileAction,
   getFileAction,
 } from "../../../src/utils/self/install.js";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +40,43 @@ async function install(res: RawRes, path: string, previousLock = lock) {
   await execFileAction(action, dir, path, false);
   return action;
 }
+
+describe("atomic writes", () => {
+  it("replaces the file instead of rewriting it", async () => {
+    await writeFile(join(dir, "a"), "old");
+    const before = await stat(join(dir, "a"));
+    const action = await install(new RawRes({ data: "new" }), "a");
+    expect(action.type).toBe(ActionEnum.UPDATE);
+    expect((await readFile(join(dir, "a"))).toString()).toBe("new");
+    expect((await stat(join(dir, "a"))).ino).not.toBe(before.ino);
+    expect(await readdir(dir)).toEqual(["a"]);
+  });
+
+  it("does not leave temporary files", async () => {
+    await install(new RawRes({ data: "a" }), "sub/a");
+    expect(await readdir(join(dir, "sub"))).toEqual(["a"]);
+  });
+
+  it("replaces empty directories", async () => {
+    await mkdir(join(dir, "a"));
+    await install(new RawRes({ data: "a" }), "a");
+    expect((await readFile(join(dir, "a"))).toString()).toBe("a");
+  });
+
+  it.skipIf(isWindows)("writes through symlinks", async () => {
+    await writeFile(join(dir, "target"), "old");
+    await symlink("target", join(dir, "a"));
+    await install(new RawRes({ data: "new" }), "a");
+    expect((await readFile(join(dir, "target"))).toString()).toBe("new");
+  });
+
+  it.skipIf(isWindows)("keeps the mode when it is not declared", async () => {
+    await writeFile(join(dir, "a"), "old");
+    await chmod(join(dir, "a"), 0o751);
+    await install(new RawRes({ data: "new" }), "a");
+    expect(await fileMode(join(dir, "a"))).toBe(0o751);
+  });
+});
 
 describe("file attributes", () => {
   it("does not report attributes when they are not declared", async () => {
