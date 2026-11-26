@@ -56,8 +56,18 @@ export default async function install(options: InstallActionOptions) {
 
   const { resources, secrets } = await createTplResources(config);
 
+  // Persist the secrets before any file uses them, so an interrupted install
+  // never leaves files with secrets that would be regenerated next time.
+  if (!options.dryRun && secrets)
+    await new TplSecrets(config.paths.secrets).write(secrets);
+
   const lock = new TplLock(config.paths.lock);
   const lockData = await lock.read();
+  // The lock is written after every change so it always matches the files on
+  // disk, even if the install is interrupted.
+  const writeLock = async () => {
+    if (!options.dryRun) await lock.write(lockData);
+  };
   const actions = await getFileActions(config, resources, lockData);
   let changes = 0;
   let errors = 0;
@@ -66,7 +76,14 @@ export default async function install(options: InstallActionOptions) {
       logAction(action.type, action.relativePath);
       changes++;
     }
+    const tracked = action.resourcePath in lockData.files;
     try {
+      // Track new files before creating them: if the install stops right
+      // after, the next one adds them again instead of finding them unmanaged.
+      if (action.type === ActionEnum.ADD && !tracked) {
+        lockData.files[action.resourcePath] = action.lock;
+        await writeLock();
+      }
       const dirs = await execFileAction(
         action,
         config.paths.root,
@@ -85,8 +102,15 @@ export default async function install(options: InstallActionOptions) {
       } else if (typeof action.lock === "undefined") {
         delete lockData.files[action.resourcePath];
       }
+      if (action.type !== ActionEnum.NONE || !tracked) await writeLock();
     } catch (error) {
       errors++;
+      if (action.type === ActionEnum.ADD && !tracked) {
+        delete lockData.files[action.resourcePath];
+        try {
+          await writeLock();
+        } catch {}
+      }
       console.error(
         `[${styleText("red", "!")}]`,
         action.relativePath,
@@ -103,12 +127,7 @@ export default async function install(options: InstallActionOptions) {
         delete lockData.dirs[dir];
       } catch (error) {}
     }
-
-    if (secrets) {
-      const secretsHandler = new TplSecrets(config.paths.secrets);
-      await secretsHandler.write(secrets);
-    }
-    await lock.write(lockData);
+    await writeLock();
   }
 
   if (!changes) process.stderr.write(`${styleText("gray", "No changes")}\n`);
