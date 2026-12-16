@@ -1,5 +1,13 @@
 # @rtpl/cli
 
+## 0.14.1
+
+### Patch Changes
+
+- [`8aa4ca4`](https://github.com/swordev/rtpl/commit/8aa4ca43c9af8b4250ba52a9c6c3662af79f16bf) Thanks [@juanrgm](https://github.com/juanrgm)! - Write resources, the lock file and the secrets file atomically (temporary file + rename), keeping the existing mode and owner when they are not declared.
+
+- [`4b52d8d`](https://github.com/swordev/rtpl/commit/4b52d8d10f23cc356c44018270d9ae45ebbc32d4) Thanks [@juanrgm](https://github.com/juanrgm)! - Keep the lock and the secrets in sync during `install`: secrets are written before any resource and the lock after every change, so an interrupted install no longer leaves untracked files or secrets that would be regenerated
+
 ## 0.14.0
 
 ### Minor Changes
