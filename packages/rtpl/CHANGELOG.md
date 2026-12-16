@@ -1,5 +1,12 @@
 # rtpl
 
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`8aa4ca4`](https://github.com/swordev/rtpl/commit/8aa4ca43c9af8b4250ba52a9c6c3662af79f16bf), [`4b52d8d`](https://github.com/swordev/rtpl/commit/4b52d8d10f23cc356c44018270d9ae45ebbc32d4)]:
+  - @rtpl/cli@0.14.1
+
 ## 0.14.0
 
 ### Patch Changes
